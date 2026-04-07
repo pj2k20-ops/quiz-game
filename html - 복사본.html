@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>프랑스어 단어 퀴즈</title>
+    <!-- Tailwind CSS CDN (Optional, but makes it look better and follows system design guidelines) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+        }
+
+        .quiz-container {
+            max-width: 500px;
+            margin: 2rem auto;
+            padding: 1.5rem;
+        }
+
+        .option-btn {
+            transition: all 0.2s ease;
+        }
+
+        .option-btn:active {
+            transform: scale(0.98);
+        }
+
+        .correct {
+            background-color: #22c55e !important;
+            color: white !important;
+            border-color: #16a34a !important;
+        }
+
+        .incorrect {
+            background-color: #ef4444 !important;
+            color: white !important;
+            border-color: #dc2626 !important;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        /* Loading Spinner */
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3498db;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen flex items-center justify-center p-4">
+
+    <div id="app" class="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden">
+        <!-- Start Screen -->
+        <div id="start-screen" class="p-8 text-center">
+            <h1 class="text-3xl font-bold text-slate-800 mb-4">프랑스어 단어 퀴즈</h1>
+            <p class="text-slate-600 mb-8">10개의 단어 퀴즈에 도전하고<br>랭킹에 이름을 올려보세요!</p>
+            <button id="start-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-4 rounded-2xl transition-colors shadow-lg shadow-indigo-200">
+                게임 시작하기
+            </button>
+        </div>
+
+        <!-- Quiz Screen -->
+        <div id="quiz-screen" class="hidden p-6">
+            <div class="flex justify-between items-center mb-6">
+                <span id="progress" class="text-sm font-semibold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">1 / 10</span>
+                <span id="score-display" class="text-sm font-bold text-indigo-600">점수: 0</span>
+            </div>
+            
+            <div class="mb-8">
+                <h2 class="text-sm text-slate-400 uppercase tracking-wider font-bold mb-2">다음 단어의 뜻은?</h2>
+                <div id="question-word" class="text-4xl font-bold text-slate-800 py-4">Bonjour</div>
+            </div>
+
+            <div id="options" class="space-y-3">
+                <!-- Options will be injected here -->
+            </div>
+        </div>
+
+        <!-- Result Screen -->
+        <div id="result-screen" class="hidden p-8 text-center">
+            <h2 class="text-2xl font-bold text-slate-800 mb-2">퀴즈 완료!</h2>
+            <div class="text-6xl font-black text-indigo-600 my-6" id="final-score">0</div>
+            <p class="text-slate-600 mb-8">수고하셨습니다!</p>
+
+            <div id="nickname-section" class="mb-8">
+                <input type="text" id="nickname" placeholder="닉네임을 입력하세요" maxlength="10" 
+                    class="w-full px-4 py-3 border-2 border-slate-200 rounded-xl focus:border-indigo-500 focus:outline-none mb-3 text-center font-semibold">
+                <button id="save-score-btn" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 rounded-xl transition-colors">
+                    점수 저장 및 랭킹 보기
+                </button>
+            </div>
+
+            <div id="leaderboard-section" class="hidden">
+                <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center justify-center gap-2">
+                    🏆 실시간 TOP 5 랭킹
+                </h3>
+                <div id="leaderboard-list" class="space-y-2 text-left mb-8">
+                    <!-- Leaderboard items -->
+                </div>
+                <button onclick="location.reload()" class="text-indigo-600 font-semibold hover:underline">
+                    다시 도전하기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app.js";
+        import { getFirestore, collection, addDoc, query, orderBy, limit, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
+        import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-analytics.js";
+
+        // Firebase 설정
+        const firebaseConfig = {
+            apiKey: "AIzaSyCEXVllYbVPb_zJ4E7N7WFlABB7j4K2ujA",
+            authDomain: "ffft-29668.firebaseapp.com",
+            projectId: "ffft-29668",
+            storageBucket: "ffft-29668.firebasestorage.app",
+            messagingSenderId: "350872401784",
+            appId: "1:350872401784:web:6a238827e980b5c391ba8d",
+            measurementId: "G-FJBZNL99FX"
+        };
+
+        // Initialize Firebase
+        let db;
+        try {
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            const analytics = getAnalytics(app);
+        } catch (e) {
+            console.warn("Firebase configuration is missing or invalid. Leaderboard will not work.");
+        }
+
+        // Quiz Data
+        const quizData = [
+            { word: "Bonjour", options: ["안녕하세요", "감사합니다", "미안합니다", "잘가요"], answer: 0 },
+            { word: "Merci", options: ["천만에요", "부탁해요", "감사합니다", "실례합니다"], answer: 2 },
+            { word: "Chat", options: ["강아지", "고양이", "새", "물고기"], answer: 1 },
+            { word: "Maison", options: ["학교", "병원", "집", "공원"], answer: 2 },
+            { word: "Pain", options: ["밥", "면", "빵", "고기"], answer: 2 },
+            { word: "Eau", options: ["물", "우유", "주스", "술"], answer: 0 },
+            { word: "Livre", options: ["공책", "연필", "책", "가방"], answer: 2 },
+            { word: "Ami", options: ["가족", "친구", "선생님", "의사"], answer: 1 },
+            { word: "Soleil", options: ["달", "별", "구름", "태양"], answer: 3 },
+            { word: "Pomme", options: ["포도", "바나나", "사과", "딸기"], answer: 2 }
+        ];
+
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let isAnswered = false;
+
+        // DOM Elements
+        const startScreen = document.getElementById('start-screen');
+        const quizScreen = document.getElementById('quiz-screen');
+        const resultScreen = document.getElementById('result-screen');
+        const startBtn = document.getElementById('start-btn');
+        const questionWord = document.getElementById('question-word');
+        const optionsContainer = document.getElementById('options');
+        const progressEl = document.getElementById('progress');
+        const scoreDisplay = document.getElementById('score-display');
+        const finalScoreEl = document.getElementById('final-score');
+        const saveScoreBtn = document.getElementById('save-score-btn');
+        const nicknameInput = document.getElementById('nickname');
+        const leaderboardSection = document.getElementById('leaderboard-section');
+        const leaderboardList = document.getElementById('leaderboard-list');
+        const nicknameSection = document.getElementById('nickname-section');
+
+        // Initialize Game
+        startBtn.addEventListener('click', startQuiz);
+
+        function startQuiz() {
+            startScreen.classList.add('hidden');
+            quizScreen.classList.remove('hidden');
+            showQuestion();
+        }
+
+        function showQuestion() {
+            isAnswered = false;
+            const currentQuestion = quizData[currentQuestionIndex];
+            
+            progressEl.textContent = `${currentQuestionIndex + 1} / ${quizData.length}`;
+            questionWord.textContent = currentQuestion.word;
+            
+            optionsContainer.innerHTML = '';
+            currentQuestion.options.forEach((option, index) => {
+                const button = document.createElement('button');
+                button.textContent = option;
+                button.className = "w-full text-left px-6 py-4 rounded-2xl border-2 border-slate-100 bg-slate-50 hover:border-indigo-200 hover:bg-indigo-50 font-medium text-slate-700 option-btn";
+                button.onclick = () => handleAnswer(index, button);
+                optionsContainer.appendChild(button);
+            });
+        }
+
+        function handleAnswer(selectedIndex, button) {
+            if (isAnswered) return;
+            isAnswered = true;
+
+            const correctIndex = quizData[currentQuestionIndex].answer;
+            const buttons = optionsContainer.querySelectorAll('button');
+
+            if (selectedIndex === correctIndex) {
+                button.classList.add('correct');
+                score += 10;
+                scoreDisplay.textContent = `점수: ${score}`;
+            } else {
+                button.classList.add('incorrect');
+                buttons[correctIndex].classList.add('correct');
+            }
+
+            setTimeout(() => {
+                currentQuestionIndex++;
+                if (currentQuestionIndex < quizData.length) {
+                    showQuestion();
+                } else {
+                    showResult();
+                }
+            }, 1500);
+        }
+
+        function showResult() {
+            quizScreen.classList.add('hidden');
+            resultScreen.classList.remove('hidden');
+            finalScoreEl.textContent = score;
+        }
+
+        // Firebase Integration
+        saveScoreBtn.addEventListener('click', async () => {
+            const nickname = nicknameInput.value.trim();
+            if (!nickname) {
+                alert("닉네임을 입력해주세요!");
+                return;
+            }
+
+            if (!db) {
+                alert("Firebase 설정이 완료되지 않아 랭킹을 이용할 수 없습니다.");
+                showLeaderboard(); // Show empty or mock leaderboard
+                return;
+            }
+
+            saveScoreBtn.disabled = true;
+            saveScoreBtn.innerHTML = '<span class="loader"></span> 저장 중...';
+
+            try {
+                await addDoc(collection(db, "scores"), {
+                    nickname: nickname,
+                    score: score,
+                    timestamp: serverTimestamp()
+                });
+                
+                nicknameSection.classList.add('hidden');
+                await showLeaderboard();
+            } catch (error) {
+                console.error("Error adding document: ", error);
+                alert("점수 저장에 실패했습니다.");
+                saveScoreBtn.disabled = false;
+                saveScoreBtn.textContent = "점수 저장 및 랭킹 보기";
+            }
+        });
+
+        async function showLeaderboard() {
+            leaderboardSection.classList.remove('hidden');
+            leaderboardList.innerHTML = '<p class="text-center text-slate-400 py-4">랭킹 불러오는 중...</p>';
+
+            if (!db) {
+                leaderboardList.innerHTML = '<p class="text-center text-slate-400 py-4">Firebase 설정이 필요합니다.</p>';
+                return;
+            }
+
+            try {
+                const q = query(collection(db, "scores"), orderBy("score", "desc"), limit(5));
+                const querySnapshot = await getDocs(q);
+                
+                leaderboardList.innerHTML = '';
+                let rank = 1;
+                
+                if (querySnapshot.empty) {
+                    leaderboardList.innerHTML = '<p class="text-center text-slate-400 py-4">아직 등록된 점수가 없습니다.</p>';
+                    return;
+                }
+
+                querySnapshot.forEach((doc) => {
+                    const data = doc.data();
+                    const item = document.createElement('div');
+                    item.className = "flex justify-between items-center p-3 bg-slate-50 rounded-xl border border-slate-100";
+                    item.innerHTML = `
+                        <div class="flex items-center gap-3">
+                            <span class="w-6 h-6 flex items-center justify-center bg-indigo-100 text-indigo-700 rounded-full text-xs font-bold">${rank++}</span>
+                            <span class="font-semibold text-slate-700">${data.nickname}</span>
+                        </div>
+                        <span class="font-bold text-indigo-600">${data.score}점</span>
+                    `;
+                    leaderboardList.appendChild(item);
+                });
+            } catch (error) {
+                console.error("Error getting leaderboard: ", error);
+                leaderboardList.innerHTML = '<p class="text-center text-red-400 py-4">랭킹을 불러오지 못했습니다.</p>';
+            }
+        }
+    </script>
+</body>
+</html>
